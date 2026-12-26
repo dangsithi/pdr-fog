@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>PDR-Fog</title>
+<meta name="theme-color" content="#000000"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" href="180.png"><link rel="manifest" href="manifest.webmanifest">
+<style>
+*{box-sizing:border-box}body{margin:0;background:black;color:#f4faf9;font:15px -apple-system,system-ui,sans-serif;color-scheme:dark}button,select,input{font:inherit;touch-action:manipulation;cursor:pointer}button,select{color:inherit;background:#304049;border:0;border-radius:10px;min-height:44px;padding:0 10px}button[aria-pressed=true],#done{background:#8ae2ce;color:#072d26;font-weight:650}#board,canvas{position:fixed;inset:0;width:100%;height:100%;border-radius:0;padding:0;background:black}canvas{pointer-events:none}#sheet{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,470px);max-height:78%;overflow:auto;background:#142128;border-radius:22px 22px 0 0;padding:14px 18px calc(14px + env(safe-area-inset-bottom));overscroll-behavior:contain}header,.group{display:flex;align-items:center;gap:5px;margin-bottom:10px}header{justify-content:space-between}strong{font-size:21px}small{display:block;color:#bdd0d4;font-size:13px;line-height:1.5}#done{padding:0 19px}.group button{flex:1;padding:0 2px}select{width:100%;font-size:16px;margin-bottom:10px;padding:0 12px;border:1px solid #597174;background:#1e3139}label{display:block}output{float:right;color:#94ead8;font-variant-numeric:tabular-nums}input{display:block;width:100%;height:42px;margin:0;accent-color:#8ae2ce}#status{margin-top:6px}details{margin:8px 0;color:#c5d4da;font-size:14px;line-height:1.5}summary{cursor:pointer;color:#94ead8;padding:6px 0}#board:focus-visible{outline:3px solid teal;outline-offset:-4px}
+</style></head><body>
+<button id="board" aria-label="Chạm để chỉnh đèn"><canvas></canvas></button>
+<section id="sheet" aria-label="Điều chỉnh đèn"><header><div><strong>PDR-Fog</strong><small>Chạm đèn để mở lại bảng chỉnh</small></div><button id="done">Xong</button></header>
+<div id="modes"></div><select id="preset" aria-label="Cài sẵn"><option value="-1" disabled>Tùy chỉnh · Chọn chế độ</option></select><div id="options"></div>
+<small>Độ sáng màn hình: chỉnh trong Trung tâm điều khiển.</small><small id="status" role="status"></small>
+<details><summary>Cài trên iPhone</summary>Trong Safari, chọn Chia sẻ › Thêm vào MH chính › Thêm. Nếu có, bật Mở dưới dạng ứng dụng web. Mở từ biểu tượng khi còn mạng, chờ báo sẵn sàng ngoại tuyến. Bật khóa xoay dọc trong Trung tâm điều khiển.</details></section>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), sheet=$('sheet'), preset=$('preset'), canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d');
+const profiles=[['Vết lõm 1 cm',45,35],['Xác định tâm lõm',30,25],['Quan sát vành gồ',50,40],['Kiểm tra sau khi kéo',65,55],['Kiểm tra độ phẳng',80,70]];
+profiles.forEach(([name],i)=>preset.add(new Option('Cài sẵn: '+name,i)));
+const common={core:90,l0:80,l1:100,l2:80,k0:6500,k1:3000,k2:6500};
+const state={...common,blur:45,width:35,mode:0,axis:0,yellow:0,size:12};
+try{const saved=JSON.parse(localStorage.getItem('pdr18'));if(saved){for(const k in state)if(Number.isFinite(saved[k]))state[k]=saved[k];sheet.hidden=true}}catch{}
+let tab=0,lock;
+async function awake(){try{if(!document.hidden && !lock) {lock=await navigator.wakeLock.request('screen');lock.onrelease=()=>lock=null}}catch{}}
+document.addEventListener('visibilitychange',awake);
+function toggle(){sheet.hidden=!sheet.hidden;awake();(sheet.hidden?$('board'):$('done')).focus({preventScroll:true})}
+$('done').onclick=$('board').onclick=toggle;
+window.onkeydown=e=>{if(e.key==='Escape'&&!sheet.hidden)toggle()};
+function update(){
+ preset.value=profiles.findIndex(([,b,w])=>state.blur===b&&state.width===w&&Object.keys(common).every(k=>state[k]===common[k]));
+ try{localStorage.setItem('pdr18',JSON.stringify(state))}catch{}
+ draw();
+}
+preset.onchange=()=>{const [,blur,width]=profiles[preset.selectedIndex-1];Object.assign(state,common,{blur,width});tab=0;controls();update()};
+function group(parent,labels,index,action){const div=document.createElement('div');div.className='group';labels.forEach((text,i)=>{const b=document.createElement('button');b.textContent=text;b.setAttribute('aria-pressed',i===index);b.onclick=()=>{action(i);controls();update()};div.append(b)});parent.append(div)}
+function slider(key,title,min=0,max=100,step=1,unit='%'){
+ const label=document.createElement('label'),out=document.createElement('output'),input=document.createElement('input');
+ Object.assign(input,{type:'range',min,max,step,value:state[key],id:key});input.setAttribute('aria-label',title);
+ label.append(title,out,input);$('options').append(label);out.value=input.value+unit;
+ input.oninput=()=>{state[key]=input.valueAsNumber;out.value=input.value+unit;update()};
+}
+function controls(){const opts=$('options');opts.replaceChildren();$('modes').replaceChildren();group($('modes'),['PDR-Fog','Bảng sọc'],state.mode,i=>state.mode=i);preset.hidden=!!state.mode;
+ if(state.mode){group(opts,['Đen · trắng','Đen · vàng'],state.yellow,i=>state.yellow=i);group(opts,['Dọc','Ngang'],state.axis,i=>state.axis=i);slider('size','Độ rộng mỗi sọc',2,80,1,' px');return}
+ group(opts,['Chung','Trái','Giữa','Phải'],tab,i=>tab=i);
+ if(tab){slider('l'+(tab-1),'Độ sáng dải');slider('k'+(tab-1),'Nhiệt độ màu mô phỏng',2200,9000,100,' K')}
+ else{slider('core','Độ sáng lõi');slider('blur','Độ mờ viền');slider('width','Độ rộng vùng chuyển',10)}
+}
+const smooth=t=>t*t*(3-2*t);
+function lamp(i){const k=state['k'+i]/100;return [k<=66?255:329.7*(k-60)**(-.1332),k<=66?99.47*Math.log(k)-161.12:288.12*(k-60)**(-.0755),k>=66?255:138.52*Math.log(k-10)-305.04].map(v=>(Math.min(255,v)*state['l'+i]/100)**2)}
+function draw(){
+ const horizontal=state.mode&&state.axis,dpr=devicePixelRatio,w=Math.round((horizontal?canvas.clientHeight:canvas.clientWidth)*dpr);if(!w)return;
+ canvas.width=horizontal?1:w;canvas.height=horizontal?w:1;
+ if(state.mode){const size=Math.round(state.size*dpr);ctx.fillStyle='black';ctx.fillRect(0,0,w,w);ctx.fillStyle=state.yellow?'#ffdb68':'white';for(let x=0;x<w;x+=2*size)ctx.fillRect(horizontal?0:x,horizontal?x:0,size,size);return}
+ const lamps=[0,1,2].map(lamp),blend=state.blur/100,width=state.width/100,light=lamps.map(()=>new Float64Array(w));
+ for(let x=0;x<w;x++){
+  const pos=(x+.5)*3/w,d=2*Math.abs(pos-Math.round(pos)),fade=smooth(Math.min(1,d/width)),base=fade+(pos<.5||pos>2.5?0:blend)*(1-fade);
+  const intensity=.68*base+.32*Math.exp(-(((1-d)/(.23+.12*blend))**4))*state.core/100;
+  const left=pos<1.5?0:1,mix=smooth(Math.max(0,Math.min(1,.5+(pos-left-1)/(width*(.25+.75*blend)))));
+  for(let c=0;c<3;c++)light[c][x]=intensity**2*((1-mix)*lamps[left][c]+mix*lamps[left+1][c]);
+ }
+ const radius=Math.round(w*.022*blend),sum=new Float64Array(w+1),image=ctx.createImageData(w,1);
+ for(const channel of light)for(let pass=0;pass<3&&radius;pass++){
+  for(let x=0;x<w;x++)sum[x+1]=sum[x]+channel[x];
+  for(let x=0;x<w;x++){const lo=Math.max(0,x-radius),hi=Math.min(w,x+radius+1);channel[x]=(sum[hi]-sum[lo])/(hi-lo)}
+ }
+ for(let x=0;x<w;x++){for(let c=0;c<3;c++)image.data[4*x+c]=Math.sqrt(light[c][x]);image.data[4*x+3]=255}
+ ctx.putImageData(image,0,0);
+}
+controls();draw();window.onresize=draw;awake();
+$('status').textContent='Chưa sẵn sàng ngoại tuyến';
+if('serviceWorker' in navigator && location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>$('status').textContent='Sẵn sàng ngoại tuyến').catch(()=>$('status').textContent='Chưa lưu ngoại tuyến. Tải lại khi có mạng.');
+</script></body></html>
